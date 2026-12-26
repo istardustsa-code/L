@@ -1,0 +1,449 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Reusable Hardened Helpers
+    // ------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isInstructor() {
+      return isVerifiedEmail() && (
+        request.auth.token.email.lower() in ['istardust.sa@gmail.com', 'ammod12345@gmail.com'] ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCertId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 40 && id.matches('^CERT-[0-9]{4}-[0-9]{5,8}$');
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalIsoDate(d) {
+      return d is string && d.size() <= 20 && d.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$');
+    }
+
+    function isValidTemplate(t) {
+      return t in ['royal', 'classic', 'modern', 'emerald'];
+    }
+
+    function isValidProgramType(t) {
+      return t in [
+        'دورة تدريبية',
+        'ورشة عمل',
+        'لقاء معرفي',
+        'محاضرة',
+        'برنامج تدريبي',
+        'محتوى تدريبي'
+      ];
+    }
+
+    // ------------------------------------------------------------------------
+    // Validation Blueprints (called on create & update)
+    // ------------------------------------------------------------------------
+    function isValidPublicConfig(data) {
+      return data.keys().hasAll([
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'dateMode',
+        'manualDate',
+        'certificateTitle',
+        'certificateGrantLine',
+        'certificateRequirementLine',
+        'certificateBody',
+        'certificateClosing',
+        'templateId',
+        'primaryColor',
+        'accentColor',
+        'logoId',
+        'isActive',
+        'welcomeMessage',
+        'updatedAt',
+        'updatedByUid'
+      ]) && data.keys().hasOnly([
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'directorName',
+        'instructorLabel',
+        'directorLabel',
+        'dateMode',
+        'manualDate',
+        'certificateTitle',
+        'certificateGrantLine',
+        'certificateRequirementLine',
+        'certificateBody',
+        'certificateClosing',
+        'templateId',
+        'primaryColor',
+        'accentColor',
+        'logoId',
+        'isActive',
+        'welcomeMessage',
+        'updatedAt',
+        'updatedByUid'
+      ])
+      && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 160
+      && isValidProgramType(data.programType)
+      && isValidId(data.programSessionId)
+      && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 120
+      && (!('directorName' in data) || (data.directorName is string && data.directorName.size() <= 120))
+      && (!('instructorLabel' in data) || (data.instructorLabel is string && data.instructorLabel.size() <= 60))
+      && (!('directorLabel' in data) || (data.directorLabel is string && data.directorLabel.size() <= 60))
+      && data.dateMode in ['auto', 'manual']
+      && isValidOptionalIsoDate(data.manualDate)
+      && data.certificateTitle is string && data.certificateTitle.size() >= 2 && data.certificateTitle.size() <= 80
+      && data.certificateGrantLine is string && data.certificateGrantLine.size() >= 2 && data.certificateGrantLine.size() <= 120
+      && data.certificateRequirementLine is string && data.certificateRequirementLine.size() >= 2 && data.certificateRequirementLine.size() <= 160
+      && data.certificateBody is string && data.certificateBody.size() >= 2 && data.certificateBody.size() <= 400
+      && data.certificateClosing is string && data.certificateClosing.size() <= 200
+      && isValidTemplate(data.templateId)
+      && isValidHexColor(data.primaryColor)
+      && isValidHexColor(data.accentColor)
+      && data.logoId is string && data.logoId.size() <= 64 && data.logoId.matches('^([a-zA-Z0-9_\\-]+)?$')
+      && data.isActive is bool
+      && data.welcomeMessage is string && data.welcomeMessage.size() <= 400
+      && data.updatedAt == request.time
+      && data.updatedByUid is string && data.updatedByUid.size() <= 128 && data.updatedByUid == request.auth.uid;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['lastNumber', 'prefix', 'lastCertNumber', 'updatedAt'])
+      && data.keys().hasOnly(['lastNumber', 'prefix', 'lastCertNumber', 'updatedAt'])
+      && data.lastNumber is int && data.lastNumber >= 0 && data.lastNumber <= 99999999
+      && data.prefix is string && data.prefix.size() <= 20 && data.prefix.matches('^CERT-[0-9]{4}-$')
+      && data.lastCertNumber is string && data.lastCertNumber.size() <= 40 && data.lastCertNumber.matches('^(CERT-[0-9]{4}-[0-9]{5,8})?$')
+      && data.updatedAt == request.time;
+    }
+
+    function isValidCertificate(data, certNumber) {
+      return data.keys().hasAll([
+        'certNumber',
+        'seqNumber',
+        'participantName',
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'issueDate',
+        'certificateTitle',
+        'certificateGrantLine',
+        'certificateRequirementLine',
+        'certificateBody',
+        'certificateClosing',
+        'templateId',
+        'primaryColor',
+        'accentColor',
+        'logoId',
+        'createdAt'
+      ]) && data.keys().hasOnly([
+        'certNumber',
+        'seqNumber',
+        'participantName',
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'directorName',
+        'instructorLabel',
+        'directorLabel',
+        'issueDate',
+        'certificateTitle',
+        'certificateGrantLine',
+        'certificateRequirementLine',
+        'certificateBody',
+        'certificateClosing',
+        'templateId',
+        'primaryColor',
+        'accentColor',
+        'logoId',
+        'createdAt'
+      ])
+      && data.certNumber == certNumber
+      && isValidCertId(data.certNumber)
+      && data.seqNumber is int && data.seqNumber >= 1 && data.seqNumber <= 99999999
+      && data.participantName is string && data.participantName.size() >= 2 && data.participantName.size() <= 120
+      && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 160
+      && data.programType is string && data.programType.size() >= 2 && data.programType.size() <= 40
+      && isValidId(data.programSessionId)
+      && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 120
+      && (!('directorName' in data) || (data.directorName is string && data.directorName.size() <= 120))
+      && (!('instructorLabel' in data) || (data.instructorLabel is string && data.instructorLabel.size() <= 60))
+      && (!('directorLabel' in data) || (data.directorLabel is string && data.directorLabel.size() <= 60))
+      && isValidIsoDate(data.issueDate)
+      && data.certificateTitle is string && data.certificateTitle.size() >= 2 && data.certificateTitle.size() <= 80
+      && data.certificateGrantLine is string && data.certificateGrantLine.size() >= 2 && data.certificateGrantLine.size() <= 120
+      && data.certificateRequirementLine is string && data.certificateRequirementLine.size() >= 2 && data.certificateRequirementLine.size() <= 160
+      && data.certificateBody is string && data.certificateBody.size() >= 2 && data.certificateBody.size() <= 400
+      && data.certificateClosing is string && data.certificateClosing.size() <= 200
+      && isValidTemplate(data.templateId)
+      && isValidHexColor(data.primaryColor)
+      && isValidHexColor(data.accentColor)
+      && data.logoId is string && data.logoId.size() <= 64 && data.logoId.matches('^([a-zA-Z0-9_\\-]+)?$')
+      && data.createdAt == request.time;
+    }
+
+    function isValidSubmission(data, certNumber) {
+      return data.keys().hasAll([
+        'certNumber',
+        'participantName',
+        'comment',
+        'rating',
+        'ratingComment',
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'issueDate',
+        'createdAt'
+      ]) && data.keys().hasOnly([
+        'certNumber',
+        'participantName',
+        'comment',
+        'rating',
+        'ratingComment',
+        'programTitle',
+        'programType',
+        'programSessionId',
+        'instructorName',
+        'issueDate',
+        'createdAt'
+      ])
+      && data.certNumber == certNumber
+      && isValidCertId(data.certNumber)
+      && data.participantName is string && data.participantName.size() >= 2 && data.participantName.size() <= 120
+      && data.comment is string && data.comment.size() <= 1500
+      && data.rating is int && data.rating >= 1 && data.rating <= 5
+      && data.ratingComment is string && data.ratingComment.size() <= 1500
+      && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 160
+      && data.programType is string && data.programType.size() >= 2 && data.programType.size() <= 40
+      && isValidId(data.programSessionId)
+      && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 120
+      && isValidIsoDate(data.issueDate)
+      && data.createdAt == request.time;
+    }
+
+    function isValidLogo(data, logoId) {
+      return data.keys().hasAll(['logoId', 'dataUrl', 'mimeType', 'uploadedByUid', 'createdAt'])
+      && data.keys().hasOnly(['logoId', 'dataUrl', 'mimeType', 'uploadedByUid', 'createdAt'])
+      && data.logoId == logoId
+      && isValidId(data.logoId)
+      && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 220000
+      && data.mimeType in ['image/png', 'image/jpeg', 'image/webp']
+      && data.uploadedByUid == request.auth.uid
+      && data.createdAt == request.time;
+    }
+
+    function isValidProgramHistory(data, sessionId) {
+      return data.keys().hasAll([
+        'sessionId',
+        'programTitle',
+        'programType',
+        'instructorName',
+        'createdAt',
+        'createdByUid'
+      ]) && data.keys().hasOnly([
+        'sessionId',
+        'programTitle',
+        'programType',
+        'instructorName',
+        'createdAt',
+        'createdByUid'
+      ])
+      && data.sessionId == sessionId
+      && isValidId(data.sessionId)
+      && data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 160
+      && isValidProgramType(data.programType)
+      && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 120
+      && data.createdAt == request.time
+      && data.createdByUid == request.auth.uid;
+    }
+
+    function matchesActiveConfig(data) {
+      let cfg = get(/databases/$(database)/documents/settings/public_config).data;
+      return cfg.isActive == true
+        && data.programTitle == cfg.programTitle
+        && data.programType == cfg.programType
+        && data.programSessionId == cfg.programSessionId
+        && data.instructorName == cfg.instructorName
+        && (
+          (!('directorName' in cfg) && (!('directorName' in data) || data.directorName == '')) ||
+          (('directorName' in cfg) && ('directorName' in data) && data.directorName == cfg.directorName)
+        )
+        && (
+          (!('instructorLabel' in cfg) && (!('instructorLabel' in data) || data.instructorLabel == 'المحاضر')) ||
+          (('instructorLabel' in cfg) && ('instructorLabel' in data) && data.instructorLabel == cfg.instructorLabel)
+        )
+        && (
+          (!('directorLabel' in cfg) && (!('directorLabel' in data) || data.directorLabel == 'المديرة')) ||
+          (('directorLabel' in cfg) && ('directorLabel' in data) && data.directorLabel == cfg.directorLabel)
+        )
+        && data.certificateTitle == cfg.certificateTitle
+        && data.certificateGrantLine == cfg.certificateGrantLine
+        && data.certificateRequirementLine == cfg.certificateRequirementLine
+        && data.certificateBody == cfg.certificateBody
+        && data.certificateClosing == cfg.certificateClosing
+        && data.templateId == cfg.templateId
+        && data.primaryColor == cfg.primaryColor
+        && data.accentColor == cfg.accentColor
+        && data.logoId == cfg.logoId
+        && (cfg.dateMode != 'manual' || cfg.manualDate == '' || data.issueDate == cfg.manualDate);
+    }
+
+    // ------------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------------
+
+    // Admin membership lookup (read self only, no client writes)
+    match /admins/{uid} {
+      allow get: if isVerifiedEmail() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Active reusable link configuration (public get, instructor-only writes)
+    match /settings/public_config {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isInstructor() && isValidPublicConfig(incoming());
+      allow update: if isInstructor() && isValidPublicConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'programTitle',
+          'programType',
+          'programSessionId',
+          'instructorName',
+          'directorName',
+          'instructorLabel',
+          'directorLabel',
+          'dateMode',
+          'manualDate',
+          'certificateTitle',
+          'certificateGrantLine',
+          'certificateRequirementLine',
+          'certificateBody',
+          'certificateClosing',
+          'templateId',
+          'primaryColor',
+          'accentColor',
+          'logoId',
+          'isActive',
+          'welcomeMessage',
+          'updatedAt',
+          'updatedByUid'
+        ]);
+      allow delete: if false;
+    }
+
+    // Atomic certificate sequence counter
+    match /counters/certificate_seq {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isInstructor() && isValidCounter(incoming()) && incoming().lastNumber == 0 && incoming().lastCertNumber == '';
+      allow update: if isValidCounter(incoming()) && (
+        // Atomic participant issuance: increment strictly by +1 paired with certificate + submission
+        (
+          incoming().lastNumber == existing().lastNumber + 1
+          && incoming().prefix == existing().prefix
+          && isValidCertId(incoming().lastCertNumber)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lastNumber', 'lastCertNumber', 'updatedAt'])
+          && existsAfter(/databases/$(database)/documents/certificates/$(incoming().lastCertNumber))
+          && getAfter(/databases/$(database)/documents/certificates/$(incoming().lastCertNumber)).data.seqNumber == incoming().lastNumber
+          && existsAfter(/databases/$(database)/documents/submissions/$(incoming().lastCertNumber))
+        ) || (
+          // Instructor prefix update (e.g., new year) without resetting or decrementing sequence
+          isInstructor()
+          && incoming().lastNumber == existing().lastNumber
+          && incoming().lastCertNumber == existing().lastCertNumber
+          && incoming().diff(existing()).affectedKeys().hasOnly(['prefix', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Immutable public certificate verification snapshots (no private comments/PII)
+    match /certificates/{certNumber} {
+      allow get: if isValidCertId(certNumber);
+      allow list: if isInstructor();
+      allow create: if isValidCertId(certNumber)
+        && isValidCertificate(incoming(), certNumber)
+        && matchesActiveConfig(incoming())
+        && exists(/databases/$(database)/documents/counters/certificate_seq)
+        && incoming().seqNumber == get(/databases/$(database)/documents/counters/certificate_seq).data.lastNumber + 1
+        && getAfter(/databases/$(database)/documents/counters/certificate_seq).data.lastNumber == incoming().seqNumber
+        && getAfter(/databases/$(database)/documents/counters/certificate_seq).data.lastCertNumber == certNumber
+        && existsAfter(/databases/$(database)/documents/submissions/$(certNumber));
+      allow update: if false;
+      allow delete: if isInstructor() && isValidCertId(certNumber);
+    }
+
+    // Private participant attendance, comments, and ratings (instructor-only read)
+    match /submissions/{certNumber} {
+      allow get: if isInstructor() && isValidCertId(certNumber);
+      allow list: if isInstructor();
+      allow create: if isValidCertId(certNumber)
+        && isValidSubmission(incoming(), certNumber)
+        && existsAfter(/databases/$(database)/documents/certificates/$(certNumber))
+        && getAfter(/databases/$(database)/documents/certificates/$(certNumber)).data.participantName == incoming().participantName
+        && getAfter(/databases/$(database)/documents/certificates/$(certNumber)).data.programTitle == incoming().programTitle
+        && getAfter(/databases/$(database)/documents/certificates/$(certNumber)).data.programSessionId == incoming().programSessionId
+        && getAfter(/databases/$(database)/documents/certificates/$(certNumber)).data.instructorName == incoming().instructorName
+        && getAfter(/databases/$(database)/documents/certificates/$(certNumber)).data.issueDate == incoming().issueDate;
+      allow update: if false;
+      allow delete: if isInstructor() && isValidCertId(certNumber);
+    }
+
+    // Immutable uploaded logos (public get for certificate display, instructor create/delete)
+    match /logos/{logoId} {
+      allow get: if isValidId(logoId);
+      allow list: if isInstructor();
+      allow create: if isInstructor() && isValidId(logoId) && isValidLogo(incoming(), logoId);
+      allow update: if false;
+      allow delete: if isInstructor() && isValidId(logoId);
+    }
+
+    // Program session history archive (instructor-only)
+    match /program_history/{sessionId} {
+      allow get: if isInstructor() && isValidId(sessionId);
+      allow list: if isInstructor();
+      allow create: if isInstructor() && isValidId(sessionId) && isValidProgramHistory(incoming(), sessionId);
+      allow update: if isInstructor() && isValidId(sessionId) && isValidProgramHistory(incoming(), sessionId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().sessionId == existing().sessionId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['programTitle', 'programType', 'instructorName', 'createdAt']);
+      allow delete: if isInstructor() && isValidId(sessionId);
+    }
+  }
+}

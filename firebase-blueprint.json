@@ -1,0 +1,452 @@
+{
+  "entities": {
+    "PublicConfig": {
+      "title": "PublicConfig",
+      "description": "Configuration for the instructor's single reusable link and active program.",
+      "type": "object",
+      "properties": {
+        "programTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "programType": {
+          "type": "string",
+          "enum": [
+            "دورة تدريبية",
+            "ورشة عمل",
+            "لقاء معرفي",
+            "محاضرة",
+            "برنامج تدريبي",
+            "محتوى تدريبي"
+          ]
+        },
+        "programSessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instructorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "directorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "instructorLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "directorLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "dateMode": {
+          "type": "string",
+          "enum": ["auto", "manual"]
+        },
+        "manualDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$"
+        },
+        "certificateTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "certificateGrantLine": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "certificateRequirementLine": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "certificateBody": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "certificateClosing": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "templateId": {
+          "type": "string",
+          "enum": ["royal", "classic", "modern", "emerald"]
+        },
+        "primaryColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "logoId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^([a-zA-Z0-9_\\-]+)?$"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "programTitle",
+        "programType",
+        "programSessionId",
+        "instructorName",
+        "dateMode",
+        "manualDate",
+        "certificateTitle",
+        "certificateGrantLine",
+        "certificateRequirementLine",
+        "certificateBody",
+        "certificateClosing",
+        "templateId",
+        "primaryColor",
+        "accentColor",
+        "logoId",
+        "isActive",
+        "welcomeMessage",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "CertificateCounter": {
+      "title": "CertificateCounter",
+      "description": "Atomic sequential counter guaranteeing strictly unique non-duplicate certificate numbers.",
+      "type": "object",
+      "properties": {
+        "lastNumber": {
+          "type": "integer"
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^CERT-[0-9]{4}-$"
+        },
+        "lastCertNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^(CERT-[0-9]{4}-[0-9]{5,8})?$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["lastNumber", "prefix", "lastCertNumber", "updatedAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Immutable public certificate snapshot containing no private notes or PII.",
+      "type": "object",
+      "properties": {
+        "certNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^CERT-[0-9]{4}-[0-9]{5,8}$"
+        },
+        "seqNumber": {
+          "type": "integer"
+        },
+        "participantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "programTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "programType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "programSessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instructorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "directorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "instructorLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "directorLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "issueDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "certificateTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "certificateGrantLine": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "certificateRequirementLine": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "certificateBody": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "certificateClosing": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "templateId": {
+          "type": "string",
+          "enum": ["royal", "classic", "modern", "emerald"]
+        },
+        "primaryColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "logoId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^([a-zA-Z0-9_\\-]+)?$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "certNumber",
+        "seqNumber",
+        "participantName",
+        "programTitle",
+        "programType",
+        "programSessionId",
+        "instructorName",
+        "issueDate",
+        "certificateTitle",
+        "certificateGrantLine",
+        "certificateRequirementLine",
+        "certificateBody",
+        "certificateClosing",
+        "templateId",
+        "primaryColor",
+        "accentColor",
+        "logoId",
+        "createdAt"
+      ]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Private participant attendance, comment, and rating record visible strictly to the instructor.",
+      "type": "object",
+      "properties": {
+        "certNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^CERT-[0-9]{4}-[0-9]{5,8}$"
+        },
+        "participantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "ratingComment": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "programTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "programType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "programSessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instructorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "issueDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "certNumber",
+        "participantName",
+        "comment",
+        "rating",
+        "ratingComment",
+        "programTitle",
+        "programType",
+        "programSessionId",
+        "instructorName",
+        "issueDate",
+        "createdAt"
+      ]
+    },
+    "LogoAsset": {
+      "title": "LogoAsset",
+      "description": "Immutable uploaded logo image referenced by public_config and certificate snapshots.",
+      "type": "object",
+      "properties": {
+        "logoId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/png", "image/jpeg", "image/webp"]
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["logoId", "dataUrl", "mimeType", "uploadedByUid", "createdAt"]
+    },
+    "ProgramHistory": {
+      "title": "ProgramHistory",
+      "description": "Log of training sessions reused under the instructor's single fixed link.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "programTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "programType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "instructorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "sessionId",
+        "programTitle",
+        "programType",
+        "instructorName",
+        "createdAt",
+        "createdByUid"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/public_config": {
+      "schema": { "$ref": "#/entities/PublicConfig" },
+      "description": "Single active program & certificate configuration readable publicly and writable only by the authenticated instructor."
+    },
+    "/counters/certificate_seq": {
+      "schema": { "$ref": "#/entities/CertificateCounter" },
+      "description": "Atomic counter enforcing unique sequential certificate numbers."
+    },
+    "/certificates/{certNumber}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Immutable public certificate verification snapshots (get-only for public, listable only by instructor)."
+    },
+    "/submissions/{certNumber}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Private participant comments, ratings, and attendance logs accessible strictly to the instructor."
+    },
+    "/logos/{logoId}": {
+      "schema": { "$ref": "#/entities/LogoAsset" },
+      "description": "Immutable uploaded logos so older certificates keep their exact original logo."
+    },
+    "/program_history/{sessionId}": {
+      "schema": { "$ref": "#/entities/ProgramHistory" },
+      "description": "Archive of programs run on the fixed unified link."
+    }
+  }
+}
