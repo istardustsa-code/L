@@ -34,7 +34,7 @@ import type {
   PublicConfig,
   SubmissionRecord,
 } from '../types';
-import { downloadCertificatePdf } from '../lib/certificatePdf';
+import { downloadCertificatePdf, printCertificate } from '../lib/certificatePdf';
 import {
   buildUnifiedShareUrl,
   CERTIFICATE_TEMPLATES,
@@ -140,6 +140,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
   const [previewLogoUrl, setPreviewLogoUrl] = useState<string | null>(null);
   const [downloadingCertId, setDownloadingCertId] = useState<string | null>(null);
+  const [printingCertId, setPrintingCertId] = useState<string | null>(null);
 
   // Inline delete confirm modal
   const [deleteTarget, setDeleteTarget] = useState<SubmissionRecord | null>(null);
@@ -363,6 +364,23 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
       await downloadCertificatePdf(cert, logo);
     } finally {
       setDownloadingCertId(null);
+    }
+  };
+
+  const handlePrintCert = async (cert: CertificateRecord, knownLogo?: string | null) => {
+    setPrintingCertId(cert.certNumber);
+    try {
+      const logo =
+        knownLogo !== undefined
+          ? knownLogo
+          : cert.logoId
+            ? await fetchLogoDataUrl(cert.logoId)
+            : null;
+      await printCertificate(cert, logo);
+    } catch {
+      showToast('error', 'تعذر تجهيز الشهادة للطباعة. يُرجى المحاولة مجدداً أو تحميل ملف PDF.');
+    } finally {
+      setPrintingCertId(null);
     }
   };
 
@@ -978,10 +996,15 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="min-h-[40px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                  disabled={printingCertId === sampleCertPreview.certNumber}
+                  onClick={() => void handlePrintCert(sampleCertPreview, draftLogoUrl)}
+                  className="min-h-[40px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <Printer className="w-4 h-4" />
+                  {printingCertId === sampleCertPreview.certNumber ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
                   طباعة
                 </button>
                 <button
@@ -1585,10 +1608,15 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="min-h-[40px] px-3 rounded-lg border border-[#D4DCD4] text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] inline-flex items-center gap-1.5"
+                  disabled={printingCertId === previewCert.certNumber}
+                  onClick={() => void handlePrintCert(previewCert, previewLogoUrl)}
+                  className="min-h-[40px] px-3 rounded-lg border border-[#D4DCD4] text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-60 inline-flex items-center gap-1.5"
                 >
-                  <Printer className="w-4 h-4" />
+                  {printingCertId === previewCert.certNumber ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
                   طباعة
                 </button>
                 <button

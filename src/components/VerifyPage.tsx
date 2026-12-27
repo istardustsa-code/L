@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { CertificateRecord } from '../types';
-import { downloadCertificatePdf } from '../lib/certificatePdf';
+import { downloadCertificatePdf, printCertificate } from '../lib/certificatePdf';
 import { formatArabicDate } from '../lib/constants';
 import { fetchLogoDataUrl, verifyCertificateByNumber } from '../lib/dataService';
 import { CertificateCard } from './CertificateCard';
@@ -25,6 +25,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ initialCertNumber = '' }
   const [certificate, setCertificate] = useState<CertificateRecord | null>(null);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const runVerification = useCallback(async (numToCheck: string) => {
@@ -72,6 +73,19 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ initialCertNumber = '' }
       await downloadCertificatePdf(certificate, logoDataUrl);
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (!certificate) return;
+    setPrinting(true);
+    setErrorMsg('');
+    try {
+      await printCertificate(certificate, logoDataUrl);
+    } catch {
+      setErrorMsg('تعذر تجهيز الشهادة للطباعة. يُرجى المحاولة مجدداً أو تحميل ملف PDF.');
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -185,10 +199,15 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ initialCertNumber = '' }
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="min-h-[42px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                onClick={() => void handlePrint()}
+                disabled={printing}
+                className="min-h-[42px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-xs sm:text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-60 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
               >
-                <Printer className="w-4 h-4" />
+                {printing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Printer className="w-4 h-4" />
+                )}
                 طباعة
               </button>
             </div>

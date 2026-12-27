@@ -14,7 +14,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { CertificateRecord, PublicConfig } from '../types';
-import { downloadCertificatePdf } from '../lib/certificatePdf';
+import { downloadCertificatePdf, printCertificate } from '../lib/certificatePdf';
 import {
   buildVerifyUrl,
   formatArabicDate,
@@ -64,6 +64,7 @@ export const ParticipantFlow: React.FC<ParticipantFlowProps> = ({
   const [issuedCert, setIssuedCert] = useState<CertificateRecord | null>(null);
   const [issuedLogoUrl, setIssuedLogoUrl] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'cert' | 'link' | null>(null);
   const [savedBannerCert, setSavedBannerCert] = useState<string | null>(null);
 
@@ -166,6 +167,19 @@ export const ParticipantFlow: React.FC<ParticipantFlowProps> = ({
       await downloadCertificatePdf(issuedCert, issuedLogoUrl);
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handlePrintCertificate = async () => {
+    if (!issuedCert) return;
+    setPrinting(true);
+    setFieldError('');
+    try {
+      await printCertificate(issuedCert, issuedLogoUrl);
+    } catch {
+      setFieldError('تعذر تجهيز الشهادة للطباعة. يُرجى المحاولة مجدداً أو تحميل ملف PDF.');
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -663,10 +677,15 @@ export const ParticipantFlow: React.FC<ParticipantFlowProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="min-h-[44px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-sm font-medium hover:bg-[#F7F8F6] transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                  onClick={() => void handlePrintCertificate()}
+                  disabled={printing}
+                  className="min-h-[44px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-60 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
                 >
-                  <Printer className="w-4 h-4" />
+                  {printing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
                   طباعة
                 </button>
                 <button
@@ -683,6 +702,10 @@ export const ParticipantFlow: React.FC<ParticipantFlowProps> = ({
                 </button>
               </div>
             </div>
+
+            {fieldError && (
+              <p className="no-print text-sm text-red-700 font-medium text-center">{fieldError}</p>
+            )}
 
             <CertificateCard certificate={issuedCert} logoDataUrl={issuedLogoUrl} />
 

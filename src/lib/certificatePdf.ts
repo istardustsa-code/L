@@ -226,10 +226,10 @@ function drawTemplateFrame(
   ctx.fillRect(120, HEIGHT - 76, WIDTH - 240, 4);
 }
 
-export async function generateCertificatePdfBlob(
+async function renderCertificateToDataUrl(
   cert: CertificateRecord,
   logoDataUrl: string | null,
-): Promise<Blob> {
+): Promise<string> {
   // Ensure web fonts (Amiri, IBM Plex Sans Arabic, IBM Plex Mono) are fully loaded
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
@@ -494,8 +494,14 @@ export async function generateCertificatePdfBlob(
     }
   }
 
-  // Generate high-res A4 landscape PDF
-  const imgData = canvas.toDataURL('image/jpeg', 0.94);
+  return canvas.toDataURL('image/jpeg', 0.95);
+}
+
+export async function generateCertificatePdfBlob(
+  cert: CertificateRecord,
+  logoDataUrl: string | null,
+): Promise<Blob> {
+  const imgData = await renderCertificateToDataUrl(cert, logoDataUrl);
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -520,4 +526,135 @@ export async function downloadCertificatePdf(
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function printCertificate(
+  cert: CertificateRecord,
+  logoDataUrl: string | null,
+): Promise<void> {
+  const imgData = await renderCertificateToDataUrl(cert, logoDataUrl);
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '1px';
+  iframe.style.height = '1px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const cleanup = () => {
+    setTimeout(() => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }, 300);
+  };
+
+  try {
+    const iframeWindow = iframe.contentWindow;
+    const iframeDoc = iframeWindow?.document;
+    if (!iframeWindow || !iframeDoc) {
+      throw new Error('تعذر تهيئة نافذة الطباعة.');
+    }
+
+    iframeDoc.open();
+    iframeDoc.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8" /></head><body></body></html>');
+    iframeDoc.close();
+
+    iframeDoc.title = `شهادة_إتمام_${cert.certNumber}`;
+
+    const styleEl = iframeDoc.createElement('style');
+    styleEl.textContent = `
+      @page {
+        size: A4 landscape;
+        margin: 0;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: #ffffff;
+        overflow: hidden;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .sheet {
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+      @media print {
+        html, body, .sheet {
+          width: 100%;
+          height: 100%;
+        }
+      }
+    `;
+    iframeDoc.head.appendChild(styleEl);
+
+    const sheet = iframeDoc.createElement('div');
+    sheet.className = 'sheet';
+
+    const img = iframeDoc.createElement('img');
+    img.alt = `شهادة إتمام ${cert.participantName}`;
+    sheet.appendChild(img);
+    iframeDoc.body.appendChild(sheet);
+
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('تعذر تحميل صورة الشهادة للطباعة.'));
+      img.src = imgData;
+    });
+
+    if (typeof img.decode === 'function') {
+      try {
+        await img.decode();
+      } catch {
+        // Image is already loaded; continue to print.
+      }
+    }
+
+    await new Promise<void>((resolve) => {
+      iframeWindow.requestAnimationFrame(() => {
+        setTimeout(resolve, 60);
+      });
+    });
+
+    iframeWindow.addEventListener('afterprint', cleanup, { once: true });
+    // Safety cleanup in case browser does not emit afterprint inside iframe
+    setTimeout(() => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }, 60000);
+
+    iframeWindow.focus();
+    iframeWindow.print();
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
 }
