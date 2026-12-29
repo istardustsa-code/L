@@ -9,6 +9,9 @@ import {
 
 const WIDTH = 2480;
 const HEIGHT = 1754;
+// Exact 300 DPI resolution for A4 landscape (297mm × 210mm)
+const OUTPUT_WIDTH = 3508;
+const OUTPUT_HEIGHT = 2480;
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -230,16 +233,29 @@ async function renderCertificateToDataUrl(
   cert: CertificateRecord,
   logoDataUrl: string | null,
 ): Promise<string> {
-  // Ensure web fonts (Amiri, IBM Plex Sans Arabic, IBM Plex Mono) are fully loaded
-  if (document.fonts && document.fonts.ready) {
+  // Ensure all required Arabic & monospace webfont weights are fully loaded before rasterizing
+  if (document.fonts) {
+    await Promise.allSettled([
+      document.fonts.load('700 108px "Amiri"'),
+      document.fonts.load('400 36px "IBM Plex Sans Arabic"'),
+      document.fonts.load('500 42px "IBM Plex Sans Arabic"'),
+      document.fonts.load('600 34px "IBM Plex Sans Arabic"'),
+      document.fonts.load('700 58px "IBM Plex Sans Arabic"'),
+      document.fonts.load('600 31px "IBM Plex Mono"'),
+    ]);
     await document.fonts.ready;
   }
 
   const canvas = document.createElement('canvas');
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
+  canvas.width = OUTPUT_WIDTH;
+  canvas.height = OUTPUT_HEIGHT;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('تعذر تهيئة محرك توليد الشهادة.');
+
+  // Preserve the exact logical 2480×1754 layout scaled to 300 DPI
+  ctx.scale(OUTPUT_WIDTH / WIDTH, OUTPUT_HEIGHT / HEIGHT);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const primary = cert.primaryColor || '#0F4C45';
   const accent = cert.accentColor || '#A67C2E';
@@ -413,7 +429,7 @@ async function renderCertificateToDataUrl(
     // Column 4 (Leftmost): QR Code
     const verifyUrl = buildVerifyUrl(cert.certNumber);
     const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
-      width: 340,
+      width: 720,
       margin: 1,
       color: { dark: '#18221F', light: '#FFFFFF' },
       errorCorrectionLevel: 'M',
@@ -428,7 +444,10 @@ async function renderCertificateToDataUrl(
       ctx.lineWidth = 2;
       ctx.fillRect(qrX - 10, qrY - 10, qrSize + 20, qrSize + 20);
       ctx.strokeRect(qrX - 10, qrY - 10, qrSize + 20, qrSize + 20);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+      ctx.restore();
 
       ctx.fillStyle = '#62716B';
       ctx.font = '500 22px "IBM Plex Sans Arabic", sans-serif';
@@ -471,7 +490,7 @@ async function renderCertificateToDataUrl(
     const leftX = 430;
     const verifyUrl = buildVerifyUrl(cert.certNumber);
     const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
-      width: 340,
+      width: 720,
       margin: 1,
       color: { dark: '#18221F', light: '#FFFFFF' },
       errorCorrectionLevel: 'M',
@@ -486,7 +505,10 @@ async function renderCertificateToDataUrl(
       ctx.lineWidth = 2;
       ctx.fillRect(qrX - 10, qrY - 10, qrSize + 20, qrSize + 20);
       ctx.strokeRect(qrX - 10, qrY - 10, qrSize + 20, qrSize + 20);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+      ctx.restore();
 
       ctx.fillStyle = '#62716B';
       ctx.font = '500 22px "IBM Plex Sans Arabic", sans-serif';
@@ -494,7 +516,8 @@ async function renderCertificateToDataUrl(
     }
   }
 
-  return canvas.toDataURL('image/jpeg', 0.95);
+  // Lossless PNG preserves razor-sharp Arabic typography, hairline borders, and QR edges
+  return canvas.toDataURL('image/png');
 }
 
 export async function generateCertificatePdfBlob(
@@ -508,7 +531,7 @@ export async function generateCertificatePdfBlob(
     format: 'a4',
     compress: true,
   });
-  pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
+  pdf.addImage(imgData, 'PNG', 0, 0, 297, 210, undefined, 'FAST');
   return pdf.output('blob');
 }
 

@@ -26,6 +26,7 @@ import {
   Settings,
   Star,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -61,7 +62,12 @@ import {
   savePublicConfig,
   uploadLogoAsset,
 } from '../lib/dataService';
-import { exportSubmissionsToExcel } from '../lib/excelExport';
+import {
+  exportNamesRosterToExcel,
+  exportSubmissionsToExcel,
+  normalizeArabicName,
+} from '../lib/excelExport';
+import { printNamesRoster } from '../lib/rosterPrint';
 import { signInInstructorWithGoogle, signOutInstructor } from '../lib/firebase';
 import { CertificateCard } from './CertificateCard';
 
@@ -74,7 +80,7 @@ interface InstructorDashboardProps {
   onPreviewParticipantFlow: () => void;
 }
 
-type DashboardTab = 'settings' | 'design' | 'reports' | 'feedback';
+type DashboardTab = 'settings' | 'design' | 'roster' | 'reports' | 'feedback';
 
 export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   user,
@@ -135,6 +141,13 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   const [reportsLoading, setReportsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sessionFilter, setSessionFilter] = useState<string>('all');
+
+  // Certificate recipients roster state
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [rosterSessionFilter, setRosterSessionFilter] = useState<string>('all');
+  const [rosterDedupe, setRosterDedupe] = useState(false);
+  const [rosterSort, setRosterSort] = useState<'newest' | 'alpha'>('newest');
+  const [rosterCopied, setRosterCopied] = useState(false);
 
   // Certificate preview modal
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
@@ -206,9 +219,9 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     setReportsLoading(true);
     try {
       const [subs, certs, hist] = await Promise.all([
-        fetchInstructorSubmissions(200),
-        fetchInstructorCertificates(200),
-        fetchProgramHistory(50),
+        fetchInstructorSubmissions(1000),
+        fetchInstructorCertificates(1000),
+        fetchProgramHistory(100),
       ]);
       setSubmissions(subs);
       setCertificates(certs);
@@ -458,6 +471,88 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     };
   }, [filteredSubmissions, sessionOptions.length]);
 
+  // Certified participants roster metrics & list
+  const rosterSessionCounts = useMemo(() => {
+    const counts = new Map<string, { title: string; count: number }>();
+    history.forEach((h) => counts.set(h.sessionId, { title: h.programTitle, count: 0 }));
+    certificates.forEach((c) => {
+      const existing = counts.get(c.programSessionId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(c.programSessionId, { title: c.programTitle, count: 1 });
+      }
+    });
+    return Array.from(counts.entries());
+  }, [history, certificates]);
+
+  const rosterData = useMemo(() => {
+    const q = normalizeArabicName(rosterSearch);
+    const base = certificates.filter((c) => {
+      const matchSession =
+        rosterSessionFilter === 'all' || c.programSessionId === rosterSessionFilter;
+      const matchQuery =
+        !q ||
+        normalizeArabicName(c.participantName).includes(q) ||
+        c.certNumber.toLowerCase().includes(q) ||
+        normalizeArabicName(c.programTitle).includes(q);
+      return matchSession && matchQuery;
+    });
+
+    const uniqueKeys = new Set<string>();
+    const deduped: CertificateRecord[] = [];
+    for (const item of base) {
+      const key = normalizeArabicName(item.participantName);
+      if (!uniqueKeys.has(key)) {
+        uniqueKeys.add(key);
+        deduped.push(item);
+      }
+    }
+
+    const displayList = rosterDedupe ? deduped : base;
+    const sorted =
+      rosterSort === 'alpha'
+        ? [...displayList].sort((a, b) =>
+            a.participantName.localeCompare(b.participantName, 'ar'),
+          )
+        : displayList;
+
+    const programSet = new Set(sorted.map((c) => c.programSessionId));
+    return {
+      items: sorted,
+      totalMatched: base.length,
+      uniqueNamesCount: uniqueKeys.size,
+      duplicateCount: base.length - uniqueKeys.size,
+      programsCount: programSet.size,
+    };
+  }, [certificates, rosterSearch, rosterSessionFilter, rosterDedupe, rosterSort]);
+
+  const rosterFilterLabel = useMemo(() => {
+    if (rosterSessionFilter === 'all') return 'جميع البرامج والمحتويات';
+    return (
+      rosterSessionCounts.find(([sid]) => sid === rosterSessionFilter)?.[1].title ??
+      'برنامج محدد'
+    );
+  }, [rosterSessionFilter, rosterSessionCounts]);
+
+  const handleCopyRosterNames = async () => {
+    if (rosterData.items.length === 0) return;
+    const lines = [
+      `حصر أسماء الحاصلين على الشهادة (${rosterFilterLabel})`,
+      `العدد الإجمالي: ${rosterData.items.length}${rosterDedupe ? ' (أسماء فريدة)' : ''}`,
+      '',
+      ...rosterData.items.map((item, idx) => `${idx + 1}. ${item.participantName}`),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setRosterCopied(true);
+      setTimeout(() => setRosterCopied(false), 2000);
+      showToast('success', `تم نسخ ${rosterData.items.length} اسم مع العدد الإجمالي.`);
+    } catch {
+      showToast('error', 'تعذر نسخ الأسماء. يُرجى استخدام زر تنزيل ملف Excel.');
+    }
+  };
+
   const sampleCertPreview: CertificateRecord = useMemo(
     () => ({
       certNumber: 'CERT-2026-00001',
@@ -627,6 +722,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
           [
             { id: 'settings', label: 'المحتوى والرابط', icon: Settings },
             { id: 'design', label: 'تصميم الشهادة', icon: Palette },
+            { id: 'roster', label: 'سجل الأسماء', icon: Users },
             { id: 'reports', label: 'الإحصائيات والتقارير', icon: BarChart3 },
             { id: 'feedback', label: 'التعليقات والآراء', icon: MessageSquare },
           ] as const
@@ -638,7 +734,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             aria-selected={tab === id}
             onClick={() => {
               setTab(id);
-              if (id === 'reports' || id === 'feedback') void loadAnalytics();
+              if (id === 'roster' || id === 'reports' || id === 'feedback') void loadAnalytics();
             }}
             className={`min-h-[40px] px-4 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
               tab === id
@@ -1250,6 +1346,228 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Certified Names Roster & Count Export */}
+      {tab === 'roster' && (
+        <div className="no-print space-y-6 animate-step-enter">
+          {/* Summary KPI Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white border border-[#E0E5DF] rounded-xl p-5">
+              <span className="block text-xs text-[#62716B] mb-1">
+                إجمالي الشهادات الصادرة
+              </span>
+              <span className="text-2xl sm:text-3xl font-bold text-[#0F4C45] tabular-nums">
+                {rosterData.totalMatched}
+              </span>
+            </div>
+            <div className="bg-white border border-[#E0E5DF] rounded-xl p-5">
+              <span className="block text-xs text-[#62716B] mb-1">
+                عدد الأسماء الفريدة
+              </span>
+              <span className="text-2xl sm:text-3xl font-bold text-[#18221F] tabular-nums">
+                {rosterData.uniqueNamesCount}
+              </span>
+              {rosterData.duplicateCount > 0 && (
+                <span className="block text-[11px] text-[#A67C2E] mt-1 tabular-nums">
+                  يوجد {rosterData.duplicateCount} سجل مكرر بنفس الاسم
+                </span>
+              )}
+            </div>
+            <div className="bg-white border border-[#E0E5DF] rounded-xl p-5">
+              <span className="block text-xs text-[#62716B] mb-1">
+                عدد البرامج المشمولة
+              </span>
+              <span className="text-2xl sm:text-3xl font-bold text-[#18221F] tabular-nums">
+                {rosterData.programsCount}
+              </span>
+            </div>
+          </div>
+
+          {/* Filter & Export Controls */}
+          <div className="bg-white border border-[#E0E5DF] rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#62716B] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={rosterSearch}
+                  onChange={(e) => setRosterSearch(e.target.value)}
+                  placeholder="بحث باسم الحاصل على الشهادة أو رقمها..."
+                  className="w-full min-h-[42px] pr-10 pl-4 rounded-lg border border-[#D4DCD4] bg-[#FBFDFB] text-sm text-[#18221F] focus:outline-none focus:ring-2 focus:ring-[#0F4C45]/30 focus:border-[#0F4C45]"
+                />
+              </div>
+
+              <select
+                value={rosterSessionFilter}
+                onChange={(e) => setRosterSessionFilter(e.target.value)}
+                className="min-h-[42px] px-3 rounded-lg border border-[#D4DCD4] bg-[#FBFDFB] text-sm text-[#18221F] md:max-w-[290px]"
+              >
+                <option value="all">
+                  جميع البرامج والمحتويات ({certificates.length})
+                </option>
+                {rosterSessionCounts.map(([sid, info]) => (
+                  <option key={sid} value={sid}>
+                    {info.title} ({info.count})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={rosterSort}
+                onChange={(e) => setRosterSort(e.target.value as 'newest' | 'alpha')}
+                className="min-h-[42px] px-3 rounded-lg border border-[#D4DCD4] bg-[#FBFDFB] text-sm text-[#18221F] md:max-w-[160px]"
+                aria-label="ترتيب الأسماء"
+              >
+                <option value="newest">الأحدث أولاً</option>
+                <option value="alpha">ترتيب أبجدي</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-3 border-t border-[#EEF1ED]">
+              <label className="inline-flex items-center gap-2.5 text-sm text-[#18221F] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rosterDedupe}
+                  onChange={(e) => setRosterDedupe(e.target.checked)}
+                  className="w-4 h-4 rounded border-[#C6DDD6] accent-[#0F4C45]"
+                />
+                <span>إخفاء الأسماء المكررة (عرض كل شخص مرة واحدة فقط)</span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={rosterData.items.length === 0}
+                  onClick={() =>
+                    exportNamesRosterToExcel(rosterData.items, {
+                      programFilterLabel: rosterFilterLabel,
+                      totalCertificates: rosterData.totalMatched,
+                      uniqueNamesCount: rosterData.uniqueNamesCount,
+                      deduplicated: rosterDedupe,
+                    })
+                  }
+                  className="min-h-[42px] px-5 rounded-lg bg-[#0F4C45] text-white text-sm font-medium hover:bg-[#0B3B35] disabled:opacity-50 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  تنزيل حصر الأسماء (Excel)
+                </button>
+                <button
+                  type="button"
+                  disabled={rosterData.items.length === 0}
+                  onClick={() => void handleCopyRosterNames()}
+                  className="min-h-[42px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-50 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  {rosterCopied ? (
+                    <Check className="w-4 h-4 text-[#0F4C45]" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  {rosterCopied ? 'تم النسخ' : 'نسخ الأسماء'}
+                </button>
+                <button
+                  type="button"
+                  disabled={rosterData.items.length === 0}
+                  onClick={() =>
+                    printNamesRoster(rosterData.items, {
+                      programFilterLabel: rosterFilterLabel,
+                      totalCertificates: rosterData.totalMatched,
+                      uniqueNamesCount: rosterData.uniqueNamesCount,
+                      deduplicated: rosterDedupe,
+                    })
+                  }
+                  className="min-h-[42px] px-4 rounded-lg border border-[#D4DCD4] bg-white text-[#18221F] text-sm font-medium hover:bg-[#F7F8F6] disabled:opacity-50 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4" />
+                  طباعة الكشف
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Numbered Names Table */}
+          <div className="bg-white border border-[#E0E5DF] rounded-xl overflow-hidden">
+            {reportsLoading ? (
+              <div className="p-12 text-center text-[#52605B]">
+                <Loader2 className="w-6 h-6 animate-spin text-[#0F4C45] mx-auto mb-2" />
+                <p className="text-sm">جاري تحميل قائمة الأسماء...</p>
+              </div>
+            ) : rosterData.items.length === 0 ? (
+              <div className="p-12 text-center">
+                <p className="text-base font-semibold text-[#18221F] mb-1">
+                  لا توجد أسماء حاصلة على شهادة بعد
+                </p>
+                <p className="text-sm text-[#62716B]">
+                  بمجرد إصدار أول شهادة ستظهر جميع الأسماء مرتبة ومرقمة هنا مع إمكانية تنزيل الحصر.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right border-collapse">
+                    <thead>
+                      <tr className="bg-[#F7F8F6] border-b border-[#E0E5DF] text-xs font-semibold text-[#52605B]">
+                        <th className="py-3.5 px-4 w-14 text-center whitespace-nowrap">م</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">الاسم</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">المحتوى التدريبي</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">رقم الشهادة</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap">تاريخ الإصدار</th>
+                        <th className="py-3.5 px-4 whitespace-nowrap text-left">الشهادة</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EEF1ED] text-sm">
+                      {rosterData.items.map((item, idx) => (
+                        <tr key={item.certNumber} className="hover:bg-[#FAFBFA] transition-colors">
+                          <td className="py-3 px-4 text-center text-xs font-semibold text-[#62716B] tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-[#18221F] whitespace-nowrap">
+                            {item.participantName}
+                          </td>
+                          <td className="py-3 px-4 text-[#52605B] max-w-[260px] truncate">
+                            {item.programTitle}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span dir="ltr" className="font-mono text-xs text-[#0F4C45] tabular-nums">
+                              {item.certNumber}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-[#52605B] tabular-nums whitespace-nowrap">
+                            {formatArabicDate(item.issueDate)}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-left">
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenPreview(item.certNumber)}
+                              className="p-2 rounded-lg text-[#52605B] hover:text-[#0F4C45] hover:bg-[#EFF2EE] transition-colors inline-flex items-center gap-1 text-xs"
+                              title="استعراض الشهادة"
+                              aria-label={`استعراض شهادة ${item.participantName}`}
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="bg-[#F7F8F6] border-t border-[#E0E5DF] px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#52605B]">
+                  <span>
+                    العدد المعروض:{' '}
+                    <strong className="text-[#0F4C45] tabular-nums">
+                      {rosterData.items.length}
+                    </strong>{' '}
+                    {rosterDedupe ? 'اسم فريد' : 'شهادة صادرة'}
+                  </span>
+                  <span className="tabular-nums">
+                    إجمالي السجل الكلي: {certificates.length} شهادة
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

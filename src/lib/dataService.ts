@@ -242,39 +242,46 @@ function compressLogoToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('الملف المختار ليس صورة صالحة.'));
       img.onload = () => {
-        const maxDim = 280;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
+        const renderAtSize = (maxDim: number): string | null => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
           }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('تعذر تجهيز الصورة للمعالجة.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
 
-        // Preserve PNG transparency first; fallback to JPEG/WebP if oversized
-        let out = canvas.toDataURL('image/png');
-        if (out.length > VALIDATION.logoDataUrlMaxLen) {
-          out = canvas.toDataURL('image/webp', 0.85);
-        }
-        if (out.length > VALIDATION.logoDataUrlMaxLen) {
+          // Preserve PNG transparency first; fallback to high-quality WebP/JPEG if oversized
+          let out = canvas.toDataURL('image/png');
+          if (out.length <= VALIDATION.logoDataUrlMaxLen) return out;
+          out = canvas.toDataURL('image/webp', 0.9);
+          if (out.length <= VALIDATION.logoDataUrlMaxLen) return out;
+
           ctx.globalCompositeOperation = 'destination-over';
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, width, height);
-          out = canvas.toDataURL('image/jpeg', 0.82);
+          out = canvas.toDataURL('image/jpeg', 0.88);
+          return out.length <= VALIDATION.logoDataUrlMaxLen ? out : null;
+        };
+
+        const result =
+          renderAtSize(560) ?? renderAtSize(400) ?? renderAtSize(280);
+        if (!result) {
+          reject(new Error('تعذر تجهيز الصورة للمعالجة.'));
+          return;
         }
-        resolve(out);
+        resolve(result);
       };
       img.src = String(reader.result);
     };
